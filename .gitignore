@@ -1,7 +1,8 @@
 # Local environments, model downloads, datasets, and experiment output.
 /.venv/
 /.cache/
-/data/
+/data
+/prepared/
 /runs/
 /reports/
 /logs/
@@ -15,6 +16,7 @@
 !.env.example
 /configs/local.yaml
 /configs/local.yml
+/configs/local/
 /configs/*.local.yaml
 /configs/*.local.yml
 *.pem
@@ -44,3 +46,8 @@ build/
 *.parquet
 *.tar.gz
 *.zip
+
+# Allow only the original DINOv3 backbone and its license in the Git repository.
+/weights/*
+!/weights/dinov3_vits16_pretrain_lvd1689m-08c60483.pth
+!/weights/DINOV3-LICENSE.md

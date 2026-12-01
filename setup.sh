@@ -34,13 +34,16 @@ command -v uv >/dev/null || {
   exit 1
 }
 if [[ ! -x "$ACT_ROOT/.venv/bin/python" ]]; then
-  uv venv --python 3.12 "$ACT_ROOT/.venv"
+  # Do not inherit a Conda Python runtime: its libffi can conflict with the
+  # system FFmpeg/libp11-kit libraries loaded by TorchCodec.
+  uv python install 3.12
+  uv venv --managed-python --python 3.12 "$ACT_ROOT/.venv"
 fi
 if [[ -n "$reuse_from" ]]; then
   "$ACT_ROOT/.venv/bin/python" "$ACT_ROOT/scripts/reuse_dependencies.py" \
     --source-venv "$reuse_from" --report "$ACT_ROOT/reports/dependency_reuse.json"
 fi
-install_args=(--python "$ACT_ROOT/.venv/bin/python" --torch-backend=cu130
+install_args=(--python "$ACT_ROOT/.venv/bin/python" --torch-backend=cu126
   --index-strategy=unsafe-best-match -r "$ACT_ROOT/requirements.txt")
 if [[ "$use_lock" == 1 && -f "$ACT_ROOT/requirements.lock.txt" ]]; then
   install_args+=(-c "$ACT_ROOT/requirements.lock.txt")

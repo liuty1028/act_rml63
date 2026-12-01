@@ -1,0 +1,15 @@
+# Native 480x640 RGB comparison using the same M8 schedule and ACT architecture.
+base: m8.yaml
+input_mode: rgb2
+image_height: 480
+image_width: 640
+
+run:
+  output: runs/m8_rgb2_dinov3_full_h50
+
+replay:
+  checkpoint: runs/m8_rgb2_dinov3_full_h50/joint-050000/pretrained_model
+  report: runs/m8_rgb2_dinov3_full_h50/replay.json
+
+robot_inference:
+  checkpoint: runs/m8_rgb2_dinov3_full_h50/joint-050000/pretrained_model

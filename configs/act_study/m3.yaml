@@ -1,0 +1,88 @@
+# Paths are relative to act_rml63. This file configures training, replay, and live inference.
+group: m3
+use_depth: true
+parent_group: m1
+refinement_steps: 2              # default saved in the checkpoint
+
+dataset: prepared/open_door_rgb2d/full
+repo_id: local/open_door_1125_causal_rgb2d
+split_file: prepared/open_door_rgb2d/split.json
+video_backend: torchcodec
+
+# Training and checkpoint schedule
+device: cuda
+mixed_precision: bf16
+seed: 42
+batch_size: 8                  # per update on the local 8 GiB GPU
+steps: 50000
+warmup_steps: 1000            # M2/M3 refiner warmup; unused by M0/M1
+save_every: 10000
+grad_clip_norm: 10.0
+optimizer_weight_decay: 0.0001
+
+# ACT model and losses
+chunk_size: 50
+execution_steps: 4
+vision_backbone: resnet18
+dim_model: 512
+n_heads: 8
+dim_feedforward: 3200
+n_encoder_layers: 4
+n_decoder_layers: 1
+n_vae_encoder_layers: 4
+pre_norm: false
+use_vae: true
+latent_dim: 32
+dropout: 0.1
+kl_weight: 10.0
+pretrained_backbone_weights: ResNet18_Weights.IMAGENET1K_V1
+depth_min_m: 0.15
+depth_max_m: 1.50
+act_lr: 0.00001
+backbone_lr: 0.00001
+refiner_lr: 0.0001
+refiner_hidden_dim: 128
+
+run:
+  output: runs/act_study_h50/m3
+  parent_checkpoint: runs/act_study_h50/m1/base-050000/pretrained_model
+  resume: null
+
+replay:
+  checkpoint: runs/act_study_h50/m3/joint-050000/pretrained_model
+  report: runs/act_study_h50/m3/replay.json
+  device: null                    # inherits training device
+  precision: null                 # inherits training precision
+  split: train                    # train, validation, or test
+  episode: 0
+  start_frame: 0
+  frames: 12
+  execution_steps: null           # null inherits checkpoint prefix length
+  refinement_steps: null          # null inherits checkpoint; 0 uses only the ACT proposal
+  compare_zero: false
+  motion_threshold_deg: 0.1
+
+robot_inference:
+  checkpoint: runs/act_study_h50/m3/joint-050000/pretrained_model
+  device: null                    # null inherits the training device
+  precision: null                 # null inherits the checkpoint (bf16, fp16, or "no")
+  robot_ip: "192.168.1.18"
+  robot_port: 8080
+  camera_serial: "048522075838"
+  fixed_camera_serial: null         # fill in the fixed camera serial before running live
+  width: 640
+  height: 480
+  fps: 30
+  inference_mode: replan          # study models use replan
+  replan_action_steps: null       # null inherits checkpoint prefix length
+  refinement_steps: null
+  hybrid_phase1_seconds: 5.0
+  hybrid_phase1_action_steps: 20
+  hybrid_phase2_action_steps: 3
+  temporal_ensemble_coeff: 0.01
+  max_joint_step_deg: 1.0
+  max_loop_ms: 100.0
+  initial_speed: 10
+  gripper_mode: hold               # hold or policy
+  gripper_confirm_frames: 3
+  gripper_position_map: null       # study uses raw SDK gripper positions

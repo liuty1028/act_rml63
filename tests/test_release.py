@@ -29,9 +29,10 @@ class ReleaseTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def test_runtime_data_and_local_settings_are_excluded(self):
-        for name in ('data/private.py', 'runs/model.pt', 'reports/results.json', '.venv/secret.py',
+        for name in ('data/private.py', 'prepared/split.json', 'runs/model.pt', 'reports/results.json', '.venv/secret.py',
                      '.cache/weights.py', 'vendor/private.py', 'logs/private.txt', '.env',
-                     'configs/local.yaml', 'configs/train.local.yaml', 'scripts/__pycache__/secret.py'):
+                     'configs/local.yaml', 'configs/local/test_4060.yaml', 'configs/train.local.yaml',
+                     'scripts/__pycache__/secret.py'):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('private payload')

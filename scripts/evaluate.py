@@ -213,10 +213,10 @@ def evaluate(args, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path)
-    parser.add_argument("--checkpoint", required=True, type=Path, help="pretrained_model directory")
+    parser.add_argument("--checkpoint", type=Path, help="pretrained_model directory")
     parser.add_argument("--split-file", type=Path)
     parser.add_argument("--dataset-root", type=Path)
-    parser.add_argument("--split", choices=("train", "test"), default="test")
+    parser.add_argument("--split", choices=("train", "test"))
     parser.add_argument("--samples-per-episode", type=int)
     parser.add_argument("--all-frames", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--batch-size", type=int)
@@ -226,19 +226,33 @@ def main():
     parser.add_argument("--video-backend", choices=("torchcodec", "pyav"))
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
-    from project_config import load_config, resolve_path
-    cfg = load_config(args.config)
+    from project_config import evaluation_runtime, load_config, resolve_path, training_checkpoint
+    try:
+        cfg = load_config(args.config)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    evaluation = cfg['evaluation']
+    args.split = args.split or evaluation['split']
+    if args.checkpoint is None:
+        args.checkpoint = resolve_path(evaluation['checkpoint']) if evaluation['checkpoint'] else training_checkpoint(cfg)
     args.split_file = args.split_file or resolve_path(cfg['dataset']['split_file'])
     args.dataset_root = args.dataset_root or resolve_path(cfg['dataset']['root'])
     for key in ('samples_per_episode', 'all_frames', 'batch_size', 'num_workers'):
         if getattr(args, key) is None:
             setattr(args, key, cfg['evaluation'][key])
-    args.device = args.device or cfg['policy']['device']
+    device, _ = evaluation_runtime(cfg)
+    args.device = args.device or device
     if args.device == 'cuda:0':
         args.device = 'cuda'
-    args.precision = args.precision or ('bf16' if cfg['training']['mixed_precision'] == 'bf16' else 'fp32')
+    evaluation['device'] = args.device
+    _, precision = evaluation_runtime(cfg)
+    args.precision = args.precision or precision
+    if args.device == 'cpu' and args.precision == 'bf16':
+        parser.error('CPU evaluation requires fp32')
     args.video_backend = args.video_backend or cfg['dataset']['video_backend']
-    args.report = args.report or (args.checkpoint.resolve().parent / 'test_evaluation.json')
+    if args.report is None:
+        args.report = (resolve_path(evaluation['report']) if evaluation['report']
+                       else args.checkpoint.resolve().parent / f'{args.split}_evaluation.json')
     report = {"status": "running", "started_at_utc": datetime.now(timezone.utc).isoformat()}
     try:
         evaluate(args, report)

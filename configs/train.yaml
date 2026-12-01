@@ -9,20 +9,32 @@ dataset:
   train_ratio: 0.8
   seed: 42
   video_backend: torchcodec
+  link_payload: false              # Keep false to copy a self-contained prepared dataset
 
 policy:
   type: act
   device: cuda
   vision_backbone: resnet18
   pretrained_backbone_weights: ResNet18_Weights.IMAGENET1K_V1
-  chunk_size: 100
-  n_action_steps: 100
+  chunk_size: 50
+  n_action_steps: 50
   optimizer_lr: 0.00001
   optimizer_lr_backbone: 0.00001
   kl_weight: 10.0
+  optimizer_weight_decay: 0.0001
+  dropout: 0.1
+  dim_model: 512
+  n_heads: 8
+  dim_feedforward: 3200
+  pre_norm: false
+  n_encoder_layers: 4
+  n_decoder_layers: 1
+  use_vae: true
+  latent_dim: 32
+  n_vae_encoder_layers: 4
 
 training:
-  run_name: act_50k
+  run_name: act_50k_h50
   output_root: runs
   output_dir: null                 # Optional explicit directory; otherwise output_root/run_name
   steps: 50000
@@ -56,6 +68,11 @@ evaluation:
   batch_size: 8
   num_workers: 2
   all_frames: false
+  split: test
+  checkpoint: null                # null uses the training output's last checkpoint
+  report: null                     # null writes next to the selected checkpoint
+  device: null                     # null inherits policy.device
+  precision: null                  # null inherits training BF16 when enabled, else fp32
 
 benchmark:
   enabled: false
@@ -64,3 +81,28 @@ benchmark:
   warmup: 5
   steps: 15
   headroom_gib: 2.0
+
+robot_inference:
+  checkpoint: null                # null uses the training output's last checkpoint
+  device: null                    # null inherits the training device
+  precision: null                 # null inherits the checkpoint (bf16, fp16, or "no")
+  robot_ip: "192.168.1.18"
+  robot_port: 8080
+  camera_serial: "048522075838"
+  fixed_camera_serial: null
+  width: 640
+  height: 480
+  fps: 30
+  inference_mode: replan          # replan, chunk, temporal, or hybrid for original ACT
+  replan_action_steps: null       # null uses 10 for original ACT
+  refinement_steps: null
+  hybrid_phase1_seconds: 5.0
+  hybrid_phase1_action_steps: 20
+  hybrid_phase2_action_steps: 3
+  temporal_ensemble_coeff: 0.01
+  max_joint_step_deg: 1.0
+  max_loop_ms: 100.0
+  initial_speed: 10
+  gripper_mode: hold               # hold or policy
+  gripper_confirm_frames: 3
+  gripper_position_map: null       # legacy policy mode requires {0: ..., 1: ..., 2: ...}

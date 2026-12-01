@@ -1,0 +1,68 @@
+# M8 RGB-D training preset. Dataset preparation is documented in README.md.
+group: m8
+input_mode: rgb2d
+
+dataset: prepared/open_door_rgb2d/full
+repo_id: local/open_door_1125_causal_rgb2d
+split_file: prepared/open_door_rgb2d/split.json
+video_backend: torchcodec
+
+device: cuda
+mixed_precision: bf16
+seed: 42
+batch_size: 4                  # shared across resolutions for the 8 GiB GPU
+base_steps: 50000
+warmup_steps: 1000
+steps: 50000                   # joint training steps
+save_every: 10000
+grad_clip_norm: 10.0
+optimizer_weight_decay: 0.0001
+
+chunk_size: 50
+execution_steps: 4
+vision_backbone: dinov3_vits16
+dinov3_weights: weights/dinov3_vits16_pretrain_lvd1689m-08c60483.pth
+pretrained_backbone_weights: null
+freeze_backbone: true
+image_height: 384
+image_width: 512
+depth_min_m: 0.15
+depth_max_m: 1.50
+
+dim_model: 512
+n_heads: 8
+dim_feedforward: 3200
+n_encoder_layers: 4
+n_decoder_layers: 1
+n_vae_encoder_layers: 4
+pre_norm: false
+use_vae: true
+latent_dim: 32
+dropout: 0.1
+kl_weight: 10.0
+
+use_multiscale: true
+wrist_pool_stride: 2
+use_moe: true
+moe_experts: 4
+moe_top_k: 2
+moe_balance_weight: 0.01
+
+refinement_steps: 2
+refiner_hidden_dim: 128
+act_lr: 0.00001
+backbone_lr: 0.00001
+refiner_lr: 0.0001
+
+run:
+  output: runs/m8_rgb2d_dinov3_h50
+  resume: null
+
+replay:
+  checkpoint: runs/m8_rgb2d_dinov3_h50/joint-050000/pretrained_model
+  report: runs/m8_rgb2d_dinov3_h50/replay.json
+  compare_zero: false
+
+robot_inference:
+  checkpoint: runs/m8_rgb2d_dinov3_h50/joint-050000/pretrained_model
+  fixed_camera_serial: null      # fill in the actual fixed camera serial for live use

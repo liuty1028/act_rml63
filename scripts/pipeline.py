@@ -13,7 +13,7 @@ import sys
 
 import yaml
 
-from project_config import DEFAULT_CONFIG, ROOT, load_config, resolve_path
+from project_config import ACT_HYPERPARAMETERS, DEFAULT_CONFIG, ROOT, evaluation_runtime, load_config, resolve_path
 from train import choose_batch, load_split, require
 
 
@@ -48,8 +48,9 @@ def expected_training(config, stats_hash, info):
         for field in ('batch_size', 'seed', 'num_workers', 'prefetch_factor'):
             training[field] = saved[field]
         training['mixed_precision'] = saved['accelerator']['mixed_precision']
+        saved_policy = ACT_HYPERPARAMETERS | saved['policy']
         for field in result['policy']:
-            result['policy'][field] = saved['policy'][field]
+            result['policy'][field] = saved_policy[field]
         result['dataset']['video_backend'] = saved['dataset']['video_backend']
         output = resolve_path(saved['output_dir'])
     else:
@@ -76,7 +77,7 @@ def validate_training_result(report, expected, split, stats_hash, output):
     for field in ('run_name', 'steps', 'batch_size', 'num_workers', 'prefetch_factor', 'mixed_precision', 'seed'):
         require(snapshot['training'][field] == expected['training'][field], f'Training snapshot {field} differs')
     require(resolve_path(snapshot['training']['output_dir']) == output, 'Training snapshot output differs')
-    require(snapshot['policy'] == expected['policy'], 'Training policy configuration differs')
+    require((ACT_HYPERPARAMETERS | snapshot['policy']) == expected['policy'], 'Training policy configuration differs')
     for field in ('root', 'split_file'):
         require(resolve_path(snapshot['dataset'][field]) == resolve_path(expected['dataset'][field]),
                 f'Training snapshot dataset.{field} differs')
@@ -107,8 +108,9 @@ def validate_training_result(report, expected, split, stats_hash, output):
             'Saved official precision differs')
     require(saved['log_freq'] == expected['logging']['every_steps']
             and saved['save_freq'] == expected['checkpoint']['every_steps'], 'Saved logging/checkpoint interval differs')
+    saved_policy = ACT_HYPERPARAMETERS | saved['policy']
     for field, value in expected['policy'].items():
-        require(saved['policy'][field] == value, f'Saved official policy.{field} differs')
+        require(saved_policy[field] == value, f'Saved official policy.{field} differs')
     require(resolve_path(saved['dataset']['root']) == resolve_path(expected['dataset']['root']),
             'Saved official dataset root differs')
     require(saved['dataset']['repo_id'] == expected['dataset']['repo_id'], 'Saved official repo_id differs')
@@ -162,9 +164,8 @@ def validate_evaluation(report, training, config, split):
     require(report.get('dataset_split_frames') == split['test_frames'], 'Evaluation split frame count differs')
     require(report.get('batch_size') == config['evaluation']['batch_size'], 'Evaluation batch size differs')
     require(report.get('chunk_size') == config['policy']['chunk_size'], 'Evaluation action chunk size differs')
-    device = 'cuda' if config['policy']['device'] == 'cuda:0' else config['policy']['device']
+    device, precision = evaluation_runtime(config)
     require(report.get('device') == device, 'Evaluation device differs')
-    precision = 'bf16' if config['training']['mixed_precision'] == 'bf16' else 'fp32'
     require(report.get('precision') == precision, 'Evaluation precision differs')
     require(report.get('video_backend') == config['dataset']['video_backend'], 'Evaluation video backend differs')
     all_frames = config['evaluation']['all_frames']
@@ -201,9 +202,9 @@ def ensure_evaluation(config_path, config, training, split):
                              'Use evaluate --checkpoint ... --report <new path> for a separate evaluation.') from exc
         print(f'Using matching completed evaluation: {report_path}', flush=True)
         return report_path
-    precision = 'bf16' if config['training']['mixed_precision'] == 'bf16' else 'fp32'
+    device, precision = evaluation_runtime(config)
     run_script('evaluate.py', '--config', config_path, '--checkpoint', training['checkpoint'], '--report', report_path,
-               '--device', config['policy']['device'], '--precision', precision,
+               '--split', 'test', '--device', device, '--precision', precision,
                '--video-backend', config['dataset']['video_backend'])
     validate_evaluation(read_json(report_path), training, config, split)
     return report_path
@@ -270,7 +271,7 @@ def main(argv=None):
             run_script(script, '--config', config_path, *extra)
             return 0
         config = load_config(config_path)
-        if args.stage == 'evaluate' and has_flag(extra, '--checkpoint'):
+        if args.stage == 'evaluate' and (has_flag(extra, '--checkpoint') or config['evaluation']['checkpoint']):
             run_script('evaluate.py', '--config', config_path, *extra)
             return 0
         if args.stage == 'plot' and (has_flag(extra, '--input') or has_flag(extra, '--log-dir')):

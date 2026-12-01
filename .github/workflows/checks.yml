@@ -28,5 +28,5 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Shell syntax and release boundaries
         run: |
-          bash -n setup.sh env.sh run.sh train.sh evaluate.sh benchmark.sh
+          for script in ./*.sh; do bash -n "$script" || exit 1; done
           python scripts/export_release.py --check-only

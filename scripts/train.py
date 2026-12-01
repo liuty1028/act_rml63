@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from project_config import DEFAULT_CONFIG, ROOT, dump_config, load_config, resolve_path, validate_config
+from project_config import ACT_HYPERPARAMETERS, DEFAULT_CONFIG, ROOT, dump_config, load_config, resolve_path, validate_config
 
 
 def require(condition, message):
@@ -89,6 +89,11 @@ def choose_batch(config, stats_hash, info):
     require(selected.get('learning_rate_backbone', 1e-5) == policy['optimizer_lr_backbone'],
             'Benchmark backbone learning rate differs')
     require(selected.get('kl_weight', 10.0) == policy['kl_weight'], 'Benchmark KL weight differs')
+    benchmark_policy = ACT_HYPERPARAMETERS | selected.get('model_hyperparameters', {})
+    benchmark_policy['optimizer_weight_decay'] = selected.get(
+        'optimizer_weight_decay', benchmark_policy['optimizer_weight_decay'])
+    for key, value in benchmark_policy.items():
+        require(policy[key] == value, f'Benchmark {key} differs')
     cameras = {}
     for key, feature in info['features'].items():
         if feature['dtype'] in {'video', 'image'}:
@@ -135,8 +140,9 @@ def plan_training(config, args):
         for field in ('batch_size', 'seed', 'num_workers', 'prefetch_factor'):
             train[field] = saved[field]
         train['mixed_precision'] = saved['accelerator']['mixed_precision']
+        saved_policy = ACT_HYPERPARAMETERS | saved['policy']
         for field in policy:
-            policy[field] = saved['policy'][field]
+            policy[field] = saved_policy[field]
         config['dataset']['video_backend'] = saved['dataset']['video_backend']
         output = resolve_path(saved['output_dir'])
         train['resume_config'] = str(checkpoint_config)

@@ -162,6 +162,20 @@ class DataPreparationTests(unittest.TestCase):
         self.assertEqual((self.output / 'train_stats.json').read_bytes(), (self.output / 'full/meta/stats.json').read_bytes())
         self.assertEqual(hashes(self.source), self.before)
 
+    def test_segments_of_source_recording_stay_in_the_same_split(self):
+        labels = ['first', 'second', 'first', 'third', 'second']
+        write_json(self.source / 'source_manifest.json', [
+            {'episode_index': index, 'source_session': 'session',
+             'source_episode': f'{label}-slice-{index}', 'source_recording': label}
+            for index, label in enumerate(labels)
+        ])
+        self.args.train_ratio = .5
+        split = self.prepare()
+        train, test = validate_split(split)
+        self.assertEqual(split['split_unit'], 'source_recording')
+        self.assertEqual((split['train_recording_count'], split['test_recording_count']), (1, 2))
+        self.assertFalse({labels[index] for index in train} & {labels[index] for index in test})
+
     def test_reuse_is_idempotent_and_rejects_changed_payload(self):
         split = self.prepare()
         before = hashes(self.output)

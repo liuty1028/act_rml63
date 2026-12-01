@@ -7,21 +7,22 @@
 | 默认设置 | 值 |
 |---|---|
 | 总训练步数 | 50,000 |
+| 每次预测的动作步数 | 50 |
 | Batch size / 混合精度 | 32 / BF16 |
 | 训练 / 测试划分 | 按完整 episode 划分 80% / 20% |
 | Checkpoint | 每 10,000 步，并额外保存最后一步 |
 | 损失记录 | 每 100 步的窗口均值，并保存结束时的剩余窗口 |
 | 图像输出 | 训练结束自动输出 PNG、PDF，160 DPI |
 
-数据、模型权重、虚拟环境和运行日志由用户在本地生成，均不包含在源码发布包中。
+Git 仓库附带 M8 的 DINOv3 预训练骨干。数据、训练 checkpoint、虚拟环境和运行日志保存在本地。源码 ZIP 仅包含源码、配置、说明和测试。
 
 ## 快速开始
 
 准备一台能被 `nvidia-smi` 识别的 NVIDIA GPU、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和已转换的 LeRobotDataset v3 数据。以下命令使用 Linux / WSL2 Bash；将 `/path/to/lerobot_v3` 替换为你的数据集目录。
 
 ```bash
-git clone https://github.com/Lancerman2001/act_opendoor_rml63.git
-cd act_opendoor_rml63
+git clone https://github.com/liuty1028/act_rml63.git
+cd act_rml63
 sudo apt-get update
 sudo apt-get install -y ffmpeg
 ./setup.sh
@@ -39,13 +40,33 @@ ln -s /path/to/lerobot_v3 data/source
 
 快速导航：[环境准备](#1-环境准备) · [数据准备](#2-准备-lerobot-v3-数据) · [训练与续训](#3-配置与训练) · [损失曲线](#4-查看损失与效果图) · [参数手册](docs/CONFIGURATION.md)
 
+原版、M0–M3 和 M8 各有 YAML 预设，训练、离线推理和真机推理共用所选配置。文件与启动示例见 [配置说明](docs/CONFIGURATION.md)。双 RGB、腕部深度与流匹配实验见 [M0–M3 训练与回放](docs/ACT_RGBD_IMPLEMENTATION.md)。M8 的 DINOv3、多尺度解码、稀疏 MoE 与流匹配见 [M8 训练与回放](docs/CONFIGURATION.md#m8-训练和回放)。真机预览见 [RealMan + RealSense 实时推理](docs/REAL_ROBOT_INFERENCE.md)。
+
+## 在新电脑上训练 M8
+
+在克隆后的仓库根目录执行 `./setup.sh`。M8 的四套预设都读取随 Git 仓库提供的 `weights/dinov3_vits16_pretrain_lvd1689m-08c60483.pth`。从源码 ZIP 解压的用户需将同一份权重放到该路径。权重来源见 [M8 配置说明](docs/CONFIGURATION.md#m8-训练和回放)。
+
+将 `/path/to/converted_rgb2d` 换成已转换的 `observation-ready-v1` 数据目录。准备脚本按原始录制划分轨迹并生成训练集归一化统计。默认生成 `prepared/open_door_rgb2d/full` 和同级的 `split.json`。
+
+```bash
+.venv/bin/python scripts/prepare_data.py \
+  --source /path/to/converted_rgb2d \
+  --output prepared/open_door_rgb2d \
+  --repo-id local/open_door_1125_causal_rgb2d
+
+# 原分辨率双 RGB + 腕部深度
+./run.sh train m8 --config configs/act_study/m8_full.yaml
+```
+
+如果已有配套的准备后数据和 `split.json`，可将两者一起搬到上述位置，或通过训练命令的 `--dataset` 和 `--split-file` 指定它们的位置。YAML 的 `repo_id` 应与 `split.json` 一致。
+
 ## 1. 环境准备
 
-验证环境：Ubuntu 22.04 / WSL2、Python 3.12、RTX 5080 Laptop 16 GB、NVIDIA 驱动 592.00。其他 NVIDIA GPU 的 batch size 和精度需要按设备能力设置；当前启动器要求单 CUDA GPU。
+环境目标：Ubuntu 22.04、Python 3.12、NVIDIA 单卡。当前 PyTorch 使用 CUDA 12.6 wheel，可用于 RTX 40 系列（包括 RTX 4060/4090）；不要求 RTX 50 系列。实际运行前需确保 NVIDIA 驱动正常，且 `nvidia-smi` 能识别显卡。RTX 5080 Laptop 仅用于本文记录的性能基准，不是软件要求。
 
-[`requirements.txt`](requirements.txt) 固定直接依赖：LeRobot 0.7.0、PyTorch 2.14.1+cu130、torchvision 0.29.1+cu130、TorchCodec 0.17.0+cu130、Matplotlib 3.11.2 等。[`requirements.lock.txt`](requirements.lock.txt) 固定完整依赖版本。驱动与 FFmpeg 共享库属于系统依赖。
+[`requirements.txt`](requirements.txt) 固定直接依赖：LeRobot 0.7.0、PyTorch 2.14.1+cu126、torchvision 0.29.1+cu126、TorchCodec 0.17.0+cu126、Matplotlib 3.11.2 等。CUDA 12.6 wheel 适用于 RTX 40 系列及支持 CUDA 12.x 的 NVIDIA 驱动；驱动与 FFmpeg 共享库属于系统依赖。`requirements.lock.txt` 目前记录直接依赖约束；在安装完成后运行 `./setup.sh --write-lock` 可记录本机解析出的完整依赖版本。
 
-先确认 `nvidia-smi` 能识别 GPU，并安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。在 Ubuntu 上准备 FFmpeg：
+先安装 NVIDIA 驱动并确认 `nvidia-smi` 能识别 GPU。若命令报错，请先修复驱动再继续；PyTorch wheel 自带 CUDA 用户态运行库，不能代替内核驱动。然后安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。在 Ubuntu 上准备 FFmpeg：
 
 ```bash
 sudo apt-get update
@@ -55,12 +76,12 @@ sudo apt-get install -y ffmpeg
 克隆本仓库，或者下载源码 ZIP 后解压：
 
 ```bash
-git clone https://github.com/Lancerman2001/act_opendoor_rml63.git
-cd act_opendoor_rml63
+git clone https://github.com/liuty1028/act_rml63.git
+cd act_rml63
 ./setup.sh
 ```
 
-安装脚本创建项目内 `.venv`，下载依赖及 ResNet18 权重，验证真实 CUDA 运算、BF16、FFmpeg/TorchCodec 解码和无界面绘图。没有数据集也可完成环境检查。首次安装需要网络；CUDA 运行库需要数 GB 磁盘空间。
+安装脚本使用 uv 管理的独立 Python 3.12 创建项目内 `.venv`，避免继承 Conda 的动态库；然后下载依赖及 ResNet18 权重，验证真实 CUDA 运算、BF16、FFmpeg/TorchCodec 解码和无界面绘图。没有数据集也可完成环境检查。首次安装需要网络；CUDA 运行库需要数 GB 磁盘空间。
 
 不支持 BF16 的 GPU 可运行 `./setup.sh --precision fp16`，并把配置中的 `training.mixed_precision` 改为 `fp16`；全精度使用 `--precision no` 和 YAML 字符串 `"no"`。`./run.sh all` 会按所选配置检查精度。
 
@@ -101,7 +122,7 @@ data/source/
 ./run.sh prepare
 ```
 
-脚本按完整轨迹固定随机划分数据，复制一份底层存储，生成 `data/split.json`、`train.json`、`test.json`。两组共享这份视频/Parquet 存储，以 episode 索引隔离；视频不会重新编码。归一化统计量只使用训练集，完整原统计量另作备份。
+脚本按完整轨迹固定随机划分数据，生成 `data/split.json`、`train.json`、`test.json`。默认复制数据文件；设置 `dataset.link_payload: true` 时，准备目录只保存元数据和训练统计量，并通过符号链接读取源目录中的 Parquet、视频和图像，不重复存储大文件。归一化统计量只使用训练集，完整原统计量另作备份。
 
 相同数据与配置可校验后复用。改变划分比例、seed 或来源时，请设置新的 `dataset.root` 和 `dataset.split_file`，保留已有实验的划分。
 
@@ -111,7 +132,7 @@ data/source/
 
 ```yaml
 training:
-  run_name: act_50k
+  run_name: act_50k_h50
   steps: 50000
   batch_size: 32
   mixed_precision: bf16
@@ -158,8 +179,8 @@ plot:
 
 ```bash
 ./train.sh --config configs/train.yaml \
-  --resume-config runs/act_50k/checkpoints/last/pretrained_model/train_config.json \
-  --steps 100000 --run-name act_50k_resume
+  --resume-config runs/act_50k_h50/checkpoints/last/pretrained_model/train_config.json \
+  --steps 100000 --run-name act_50k_h50_resume
 ```
 
 恢复使用 checkpoint 的模型、优化器、batch 和数据设置；日志及保存间隔采用本次 YAML/CLI 设置。每次启动会保存 `resolved_config.yaml`，记录实际运行参数。
@@ -182,7 +203,7 @@ plots/plot_summary.json        绘图输入、平滑参数和文件信息
 损失记录包括 `step`、`loss`、`l1_loss`、`kld_loss`、`weighted_kl_loss`、`lr`、`grad_norm`、`epoch`、`interval_steps` 等。当前默认 ACT 目标为 `L1 + 10 × KL`，KL 权重由 `policy.kl_weight` 调整。默认每 100 步保存该窗口的均值；`--log-every 1` 可逐步记录。训练结束时不足一个窗口的记录也会保存。
 
 ```bash
-tail -f reports/act_50k_*/loss.csv
+tail -f reports/act_50k_h50_*/loss.csv
 ```
 
 Matplotlib 使用无界面后端，不需要桌面或显示器。图中展示总 loss、L1、KL 和学习率，保留原始曲线并叠加平滑线。平滑窗口单位是**日志记录条数**，不会修改原始 CSV。
@@ -204,8 +225,8 @@ Matplotlib 使用无界面后端，不需要桌面或显示器。图中展示总
 
 ```bash
 ./evaluate.sh --config configs/train.yaml \
-  --checkpoint runs/act_50k/checkpoints/last/pretrained_model \
-  --report reports/act_50k_test.json
+  --checkpoint runs/act_50k_h50/checkpoints/last/pretrained_model \
+  --report reports/act_50k_h50_test.json
 ```
 
 默认从每条测试轨迹均匀取 64 个位置，排除动作块尾部 padding，报告归一化 L1、原始单位 MAE 与保持当前位置基线。该基线要求 state/action 向量维度及物理语义一致；其他数据表示请关闭 `evaluation.enabled` 并使用合适的评估器。测试集不用于 batch 选择、早停或训练中调参。损失曲线和离线误差不等于真实机器人任务成功率。
@@ -219,9 +240,9 @@ Matplotlib 使用无界面后端，不需要桌面或显示器。图中展示总
 
 基准使用训练集样本和完整 ACT 的前向、反向、梯度裁剪及优化更新；图像解码与预处理单独计时。正式计时记录功率、温度和显存。不同 GPU 任务应依次运行。
 
-本项目在单路 640×480、100 帧动作块、RTX 5080 Laptop 16 GB、BF16、150 W 功率上限下测得：batch 32 约 183.5 样本/秒、整卡峰值 9.84 GiB；batch 48 约 181.3 样本/秒、12.57 GiB。这是缓存样本计算基准，不是任意数据集的端到端训练速度，因此默认选择 batch 32。
+本项目曾在单路 640×480、100 帧动作块、RTX 5080 Laptop 16 GB、BF16、150 W 功率上限下测得：batch 32 约 183.5 样本/秒、整卡峰值 9.84 GiB；batch 48 约 181.3 样本/秒、12.57 GiB。这只是该显卡的缓存样本计算基准，不代表 RTX 4060 的吞吐或显存需求。4060 常见显存容量较小，真要在其上训练应先用 `./benchmark.sh` 测量并降低 batch；模型推理通常使用 batch 1。
 
-例如训练集为 77,677 个观测起点时，batch 32 的 50,000 步约遍历 20.6 轮。`chunk_size=100` 是重叠未来动作窗口，不把 epoch 数再乘以 100。
+例如训练集为 77,677 个观测起点时，batch 32 的 50,000 步约遍历 20.6 轮。当前预设的 `chunk_size=50` 是重叠的未来动作窗口，训练轮数按观测起点和批大小计算。
 
 ## 7. 测试与发布
 

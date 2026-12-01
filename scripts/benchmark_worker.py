@@ -160,7 +160,7 @@ def benchmark(args, report):
                          n_action_steps=args.chunk_size, optimizer_lr=args.learning_rate,
                          optimizer_lr_backbone=args.learning_rate_backbone,
                          kl_weight=args.kl_weight, vision_backbone=args.vision_backbone,
-                         pretrained_backbone_weights=args.pretrained_backbone_weights),
+                         pretrained_backbone_weights=args.pretrained_backbone_weights, **args.model_options),
         batch_size=args.batch_size, steps=args.warmup+args.steps,
         seed=args.seed, num_workers=0, env_eval_freq=0,
     )
@@ -202,6 +202,7 @@ def benchmark(args, report):
         'optimizer': 'AdamW', 'learning_rate': args.learning_rate,
         'learning_rate_backbone': args.learning_rate_backbone, 'kl_weight': args.kl_weight,
         'optimizer_weight_decay': cfg.optimizer.weight_decay,
+        'model_hyperparameters': {key: getattr(cfg.policy, key) for key in args.model_options},
         'gradient_clip_norm': cfg.optimizer.grad_clip_norm,
         'train_stats_sha256': stats_sha256,
         'train_episode_count': len(episodes), 'held_out_episode_count': len(test_episodes),
@@ -330,7 +331,8 @@ def main():
     parser.add_argument('--warmup', type=int, default=5)
     parser.add_argument('--steps', type=int, default=15)
     parser.add_argument('--sample-pool-size', type=int, default=32)
-    parser.add_argument('--chunk-size', type=int, default=100)
+    parser.add_argument('--chunk-size', type=int, default=50)
+    parser.add_argument('--model-options', type=json.loads, default={})
     parser.add_argument('--learning-rate', type=float, default=1e-5)
     parser.add_argument('--learning-rate-backbone', type=float, default=1e-5)
     parser.add_argument('--kl-weight', type=float, default=10)
@@ -342,6 +344,14 @@ def main():
     parser.add_argument('--min-host-available-gib', type=float, default=2.0)
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
+    from project_config import ACT_HYPERPARAMETERS, validate_act_hyperparameters
+    if not isinstance(args.model_options, dict) or args.model_options.keys() - ACT_HYPERPARAMETERS.keys():
+        parser.error('Invalid ACT model options')
+    args.model_options = ACT_HYPERPARAMETERS | args.model_options
+    try:
+        validate_act_hyperparameters(args.model_options)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.pretrained_backbone_weights.lower() == 'none':
         args.pretrained_backbone_weights = None
     if min(args.batch_size,args.steps,args.sample_pool_size,args.chunk_size,args.cpu_threads) < 1 or args.warmup < 1:

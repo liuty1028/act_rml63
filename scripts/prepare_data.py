@@ -45,6 +45,7 @@ def prepare(args):
 
     source = args.source.resolve()
     output = args.output.resolve()
+    link_payload = getattr(args, 'link_payload', False)
     target = args.dataset_root.resolve() if args.dataset_root else output / "full"
     split_file = args.split_file.resolve() if args.split_file else output / "split.json"
     output = split_file.parent
@@ -87,10 +88,19 @@ def prepare(args):
     require(len(source_manifest) == len(episodes), 'Source manifest episode count mismatch')
     require(all(ep['episode_index'] == original['episode_index'] for ep, original in zip(episodes, source_manifest)),
             'Source manifest order mismatch')
-    order = list(range(len(episodes)))
-    random.Random(args.seed).shuffle(order)
-    n_train = max(1, min(len(order) - 1, int(len(order) * args.train_ratio)))
-    train_indices, test_indices = sorted(order[:n_train]), sorted(order[n_train:])
+    recordings = {}
+    for entry in source_manifest:
+        index = entry['episode_index']
+        names = (entry.get('source_session'), entry.get('source_recording', entry.get('source_episode')))
+        identity = names if all(isinstance(name, str) and name for name in names) else index
+        recordings.setdefault(identity, []).append(index)
+    groups = list(recordings.values())
+    require(len(groups) >= 2, 'At least two independent source recordings are required for train/test preparation')
+    grouped = len(groups) < len(episodes)
+    random.Random(args.seed).shuffle(groups)
+    n_train = max(1, min(len(groups) - 1, int(len(groups) * args.train_ratio)))
+    train_indices = sorted(index for group in groups[:n_train] for index in group)
+    test_indices = sorted(index for group in groups[n_train:] for index in group)
     require(not set(train_indices) & set(test_indices), "Train/test episodes overlap")
     require(set(train_indices) | set(test_indices) == set(range(len(episodes))), "Split omits source episodes")
 
@@ -107,7 +117,8 @@ def prepare(args):
         per_episode_stats.append(selected)
     stats = aggregate_stats(per_episode_stats)
 
-    data_tables = [pq.read_table(path) for path in sorted((source / "data").rglob("*.parquet"))]
+    columns = ["episode_index", "observation.state", "action"]
+    data_tables = [pq.read_table(path, columns=columns) for path in sorted((source / "data").rglob("*.parquet"))]
     data = pa.concat_tables(data_tables)
     require(data.num_rows == info["total_frames"], "Source frame count mismatch")
     indices = data["episode_index"].to_numpy()
@@ -131,8 +142,16 @@ def prepare(args):
     serial_stats = {key: {name: np.asarray(value).tolist() for name, value in entry.items()}
                     for key, entry in stats.items()}
 
-    print(f"Copying validated dataset into {target} (videos are copied without re-encoding)", flush=True)
-    shutil.copytree(source, staging, ignore=shutil.ignore_patterns(".cache"))
+    if link_payload:
+        payload_dirs = [name for name in ('data', 'videos', 'images') if (source / name).is_dir()]
+        require('data' in payload_dirs, 'Source dataset has no data directory')
+        print(f"Preparing metadata at {target}; linking payload directories to {source}", flush=True)
+        shutil.copytree(source, staging, ignore=shutil.ignore_patterns('.cache', *payload_dirs))
+        for name in payload_dirs:
+            (staging / name).symlink_to(source / name, target_is_directory=True)
+    else:
+        print(f"Copying validated dataset into {target} (videos are copied without re-encoding)", flush=True)
+        shutil.copytree(source, staging, ignore=shutil.ignore_patterns(".cache"))
     shutil.copyfile(staging / "meta/stats.json", staging / "meta/stats_full_dataset.json")
     write_json(staging / "meta/stats.json", serial_stats)
     (staging / "PROJECT_DATASET_NOTE.txt").write_text(
@@ -145,7 +164,9 @@ def prepare(args):
 
     # Verify the model input payload did not change during the independent project copy.
     payload_hashes = {}
-    for folder in ("data", "videos"):
+    for folder in ("data", "videos", "images"):
+        if not (source / folder).is_dir():
+            continue
         for path in sorted((source / folder).rglob("*")):
             if path.is_file():
                 relative = path.relative_to(source).as_posix()
@@ -158,15 +179,20 @@ def prepare(args):
     train_set = set(train_indices)
     for ep, original in zip(episodes, source_manifest):
         require(ep["episode_index"] == original["episode_index"], "Source manifest order mismatch")
-        entries.append({"episode_index": ep["episode_index"],
-                        "split": "train" if ep["episode_index"] in train_set else "test",
-                        "frames": ep["length"], "global_from": ep["dataset_from_index"],
-                        "global_to": ep["dataset_to_index"], "source_session": original.get("source_session"),
-                        "source_episode": original.get("source_episode")})
+        entry = {"episode_index": ep["episode_index"],
+                 "split": "train" if ep["episode_index"] in train_set else "test",
+                 "frames": ep["length"], "global_from": ep["dataset_from_index"],
+                 "global_to": ep["dataset_to_index"], "source_session": original.get("source_session"),
+                 "source_episode": original.get("source_episode")}
+        if 'source_recording' in original:
+            entry['source_recording'] = original['source_recording']
+        entries.append(entry)
     split = {
         "status": "prepared", "seed": args.seed,
-        "method": "Python random.Random(seed).shuffle episode indices; floor(N * train_ratio), clamped to nonempty splits",
-        "split_unit": "whole_episode", "train_ratio": args.train_ratio,
+        "method": "Shuffle source recording groups with random.Random(seed), then split at floor(N * train_ratio)"
+                  if grouped else
+                  "Python random.Random(seed).shuffle episode indices; floor(N * train_ratio), clamped to nonempty splits",
+        "split_unit": "source_recording" if grouped else "whole_episode", "train_ratio": args.train_ratio,
         "dataset_root": os.path.relpath(target, output), "repo_id": args.repo_id, "total_episodes": len(episodes),
         "total_frames": data.num_rows, "train_episode_indices": train_indices,
         "test_episode_indices": test_indices, "train_episode_count": len(train_indices),
@@ -178,6 +204,9 @@ def prepare(args):
         "train_stats_sha256": sha256(target / "meta/stats.json"), "payload_sha256": payload_hashes,
         "episodes": entries, "prepared_at_utc": datetime.now(timezone.utc).isoformat(),
     }
+    if grouped:
+        split.update(source_recording_count=len(groups), train_recording_count=n_train,
+                     test_recording_count=len(groups) - n_train)
     write_json(split_file, split)
     for name, ep_indices, n_frames in (("train", train_indices, train_frames), ("test", test_indices, test_frames)):
         write_json(output / f"{name}.json", {"dataset_root": os.path.relpath(target, output), "repo_id": args.repo_id,
@@ -201,6 +230,7 @@ def main():
     args = parser.parse_args()
     from project_config import load_config, resolve_path
     cfg = load_config(args.config)['dataset']
+    args.link_payload = cfg['link_payload']
     args.source = args.source or resolve_path(cfg['source'])
     if args.output is None:
         args.dataset_root = args.dataset_root or resolve_path(cfg['root'])

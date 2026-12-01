@@ -1,0 +1,16 @@
+# Matched RGB-only preset for the same two views and the same aligned dataset.
+base: m8.yaml
+input_mode: rgb2
+
+run:
+  output: runs/m8_rgb2_dinov3_h50
+  resume: null
+
+replay:
+  checkpoint: runs/m8_rgb2_dinov3_h50/joint-050000/pretrained_model
+  report: runs/m8_rgb2_dinov3_h50/replay.json
+  compare_zero: false
+
+robot_inference:
+  checkpoint: runs/m8_rgb2_dinov3_h50/joint-050000/pretrained_model
+  fixed_camera_serial: null

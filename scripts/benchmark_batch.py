@@ -39,7 +39,7 @@ def main():
     parser.add_argument('--candidate-timeout', type=int, default=900)
     parser.add_argument('--report-dir', type=Path)
     args = parser.parse_args()
-    from project_config import load_config, resolve_path
+    from project_config import ACT_HYPERPARAMETERS, load_config, resolve_path
     cfg = load_config(args.config)
     for key in ('batches', 'warmup', 'steps', 'headroom_gib'):
         if getattr(args, key) is None:
@@ -87,6 +87,7 @@ def main():
                    '--learning-rate',str(cfg['policy']['optimizer_lr']),
                    '--learning-rate-backbone',str(cfg['policy']['optimizer_lr_backbone']),
                    '--kl-weight',str(cfg['policy']['kl_weight']),
+                   '--model-options',json.dumps({key: cfg['policy'][key] for key in ACT_HYPERPARAMETERS}),
                    '--vision-backbone',cfg['policy']['vision_backbone'],
                    '--pretrained-backbone-weights',str(cfg['policy']['pretrained_backbone_weights']),
                    '--video-backend',args.video_backend,'--min-host-available-gib',str(args.min_host_available_gib),

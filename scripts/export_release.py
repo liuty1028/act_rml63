@@ -54,6 +54,8 @@ def sha256(data: bytes) -> str:
 def excluded(relative: Path) -> bool:
     if any(part in {'__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache'} for part in relative.parts):
         return True
+    if relative.parts[:2] == ('configs', 'local'):
+        return True
     name = relative.name.lower()
     return name in {'local.yaml', 'local.yml'} or '.local.' in name or name.startswith('.env')
 
